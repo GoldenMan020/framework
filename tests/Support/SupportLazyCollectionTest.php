@@ -18,6 +18,20 @@ final class SupportLazyCollectionTest extends TestCase
         Carbon::setTestNow();
     }
 
+    public function testStrictMembershipObservesReferencedValuesBetweenIterations(): void
+    {
+        $id = 75;
+        $ids = range(101, 300);
+        $ids[] = &$id;
+        $filtered = LazyCollection::range(1, 100)->whereInStrict(null, $ids);
+
+        $this->assertSame([75], $filtered->values()->all());
+
+        $id = 80;
+
+        $this->assertSame([80], $filtered->values()->all());
+    }
+
     public function testCanCreateEmptyCollection(): void
     {
         $this->assertSame([], LazyCollection::make()->all());

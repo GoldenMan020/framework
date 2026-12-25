@@ -1292,6 +1292,28 @@ final class SupportCollectionTest extends TestCase
     }
 
     #[DataProvider('collectionClassProvider')]
+    public function testStrictMembershipPreservesTypesAndKeysForLargeLists($collection)
+    {
+        $ids = [...range(100, 300), '42', 43, '042', '42'];
+        $rows = array_fill(0, 100, ['user' => ['id' => 100]]);
+        $values = [42, '42', 43, '43', '042', 43.0, true, null, [], new stdClass];
+        $items = new $collection([...$rows, ...array_map(fn ($id) => ['user' => ['id' => $id]], $values)]);
+
+        $this->assertSame([...range(0, 99), 101, 102, 104], $items->whereInStrict('user.id', $ids)->keys()->all());
+        $this->assertSame([100, 103, 105, 106, 107, 108, 109], $items->whereNotInStrict('user.id', $ids)->keys()->all());
+    }
+
+    #[DataProvider('collectionClassProvider')]
+    public function testStrictMembershipWithLargeMixedLists($collection)
+    {
+        $object = new stdClass;
+        $ids = [...range(100, 300), $object, null, false, [1], 42.0];
+        $items = new $collection([...range(1, 50), $object, new stdClass, null, false, [1], ['1'], 42.0]);
+
+        $this->assertSame([$object, null, false, [1], 42.0], $items->whereInStrict(null, $ids)->values()->all());
+    }
+
+    #[DataProvider('collectionClassProvider')]
     public function testWhereNotIn($collection)
     {
         $c = new $collection([['v' => 1], ['v' => 2], ['v' => 3], ['v' => '3'], ['v' => 4]]);

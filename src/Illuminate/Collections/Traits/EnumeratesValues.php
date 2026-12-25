@@ -13,6 +13,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Enumerable;
 use Illuminate\Support\HigherOrderCollectionProxy;
 use JsonSerializable;
+use ReflectionReference;
 use UnexpectedValueException;
 use UnitEnum;
 
@@ -25,6 +26,7 @@ use function Illuminate\Support\enum_value;
 use function in_array;
 use function is_array;
 use function is_callable;
+use function is_int;
 use function is_null;
 use function is_scalar;
 use function is_string;
@@ -711,9 +713,7 @@ trait EnumeratesValues
      */
     public function whereIn($key, $values, $strict = false)
     {
-        $values = $this->getArrayableItems($values);
-
-        return $this->filter(fn ($item) => in_array(data_get($item, $key), $values, $strict));
+        return $this->filter($this->operatorForWhereIn($key, $values, $strict));
     }
 
     /**
@@ -768,9 +768,7 @@ trait EnumeratesValues
      */
     public function whereNotIn($key, $values, $strict = false)
     {
-        $values = $this->getArrayableItems($values);
-
-        return $this->reject(fn ($item) => in_array(data_get($item, $key), $values, $strict));
+        return $this->reject($this->operatorForWhereIn($key, $values, $strict));
     }
 
     /**
@@ -783,6 +781,62 @@ trait EnumeratesValues
     public function whereNotInStrict($key, $values)
     {
         return $this->whereNotIn($key, $values, true);
+    }
+
+    /**
+     * Get a comparison callback for membership queries.
+     *
+     * @param  string  $key
+     * @param  \Illuminate\Contracts\Support\Arrayable|iterable  $values
+     * @param  bool  $strict
+     * @return \Closure
+     */
+    protected function operatorForWhereIn($key, $values, $strict)
+    {
+        $values = $this->getArrayableItems($values);
+
+        if (! $strict || count($values) < 128) {
+            return fn ($item) => in_array(data_get($item, $key), $values, $strict);
+        }
+
+        return function ($item) use ($key, $values) {
+            static $remaining = 32;
+            static $lookup = null;
+
+            // Defer indexing so short-circuiting lazy queries can avoid the cost.
+            if ($lookup === null && --$remaining === 0) {
+                $lookup = $this->strictMembershipLookup($values);
+            }
+
+            $value = data_get($item, $key);
+
+            if (! is_array($lookup)) {
+                return in_array($value, $values, true);
+            }
+
+            return (is_int($value) || is_string($value)) && isset($lookup[gettype($value)][$value]);
+        };
+    }
+
+    /**
+     * Index immutable values by type to keep numeric strings distinct from integers.
+     *
+     * @param  array  $values
+     * @return array|false
+     */
+    protected function strictMembershipLookup($values)
+    {
+        $lookup = [];
+
+        foreach ($values as $index => $value) {
+            if ((! is_int($value) && ! is_string($value)) || ReflectionReference::fromArrayElement($values, $index)) {
+                return false;
+            }
+
+            $lookup[gettype($value)][$value] = true;
+        }
+
+        return $lookup;
     }
 
     /**
