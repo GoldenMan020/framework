@@ -1319,11 +1319,24 @@ class Collection implements ArrayAccess, CanBeEscapedWhenCastToString, Enumerabl
 
         $results = [];
 
-        $collectionCount = $this->count();
+        // For small batches, avoid copying the entire remainder of the collection.
+        if ($count < 8) {
+            for ($i = 0; $i < $count && $this->items; $i++) {
+                $results[] = array_shift($this->items);
+            }
 
-        foreach (range(1, min($count, $collectionCount)) as $item) {
-            $results[] = array_shift($this->items);
+            return $this->newInstance($results);
         }
+
+        foreach ($this->items as $item) {
+            $results[] = $item;
+
+            if (count($results) >= $count) {
+                break;
+            }
+        }
+
+        $this->items = array_slice($this->items, $count);
 
         return $this->newInstance($results);
     }
